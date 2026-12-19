@@ -6,7 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from test_queue import pull, thread
+from test_queue import pull, review, thread
 
 from pr_review_queue.cli import main
 from pr_review_queue.core import collect
@@ -44,6 +44,25 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("partial result", err)
         self.assertEqual(self.path.read_text(encoding="utf-8"), "sentinel")
+
+    def test_standalone_reviews_across_snapshot_versions(self):
+        old = self.path.with_name("old.json")
+        old.write_text(json.dumps(dict(collect([pull()], "dev"), version=1)))
+        current = collect([pull(reviews=[review()])], "dev")
+        with patch("pr_review_queue.cli.fetch", return_value=current):
+            code, out, err = self.run_cli(
+                "--since", old, "--save", self.path, "--fail-on-attention"
+            )
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn(
+            "[Standalone review](https://github.com/example/reader/pull/7#pullrequestreview-23)",
+            out,
+        )
+        code, out, err = self.run_cli("--input", self.path, "--since", self.path)
+        self.assertEqual((code, out, err), (0, "No new signals.\n", ""))
+        current["items"][0]["signals"][0]["anchor"] += "/other"
+        self.path.write_text(json.dumps(current))
+        self.assertEqual(self.run_cli("--input", self.path)[0], 2)
 
     def test_render_escape_and_deep_link(self):
         self.data["items"][0]["title"] = "<img>|[link](x)\n# Heading"

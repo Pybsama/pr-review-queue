@@ -44,10 +44,13 @@ Use separate paths for `--save` and `--since` if you want to retain history. A f
 ## Reading the report
 
 - A **review thread** is open, current and ends with someone else's comment. If your latest general comment came later, the report marks that timing separately. A general reply can cover several threads, so check the linked conversation before replying again.
+- A **standalone review** links to a reviewer's latest submission when they chose Comment and left no inline comments. This catches feedback that never opened a thread. It can include acknowledgements or feedback you have already addressed. Check the linked review before replying.
 - **Conversation** refers to the last general PR comment when someone else wrote it. **Changes requested** follows the PR's current review decision.
 - **Merge conflict** requires an explicit conflicting result. GitHub can return an unknown merge state while calculating it.
 - **Failed check**, **cancelled check** and **workflow needs action** stay separate. The report uses the statuses GitHub exposes for the latest commit. A workflow that never created a check can be missing. A quiet row doesn't guarantee passing CI.
 - A link with a count opens the first item in that group. Use `--json` to see every signal, including check names and comment anchors.
+
+Live refreshes write version 2 snapshots. You can still read version 1 with `--input` and `--since`. The first comparison against a version 1 snapshot shows previously untracked standalone reviews. Later comparisons report new or edited reviews. Keep a separate snapshot if you also run version 0.1.0 of the CLI, which only reads version 1.
 
 By default, drafts, bot comments and rows without signals are hidden. `--all` includes drafts and quiet rows. Add `--include-bots` for bot comments. Repeat `--exclude owner/repo` to hide repositories managed elsewhere. These options filter the report. A snapshot still includes all fetched public PRs.
 

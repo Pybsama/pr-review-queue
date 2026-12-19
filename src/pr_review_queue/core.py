@@ -6,6 +6,7 @@ from collections.abc import Iterable
 # The order is also the display priority. A PR can have several signals.
 LABELS = {
     "reply": "Review thread",
+    "review": "Standalone review",
     "changes": "Changes requested",
     "conflict": "Merge conflict",
     "failure": "Failed check",
@@ -26,20 +27,23 @@ CONCLUSIONS = {
 }
 
 
-def _note(connection: dict, viewer: str, kind: str) -> dict | None:
-    if not connection["nodes"]:
-        return None
-    last = connection["nodes"][-1]
+def _note(last: dict, viewer: str, kind: str) -> dict | None:
     author = last.get("author") or {}
     login = author.get("login") or ""
     if login.casefold() == viewer.casefold():
         return None
+    anchor = last["url"].partition("#")[2]
+    if kind == "review":
+        pattern = r"pullrequestreview-[0-9]+"
+        revision = last["lastEditedAt"] or last["submittedAt"]
+    else:
+        pattern = r"(?:issuecomment-|discussion_r)[0-9]+"
+        revision = last["updatedAt"]
+    if not re.fullmatch(pattern, anchor):
+        raise ValueError("unexpected GitHub comment URL")
     if author.get("__typename") == "Bot" or login.endswith("[bot]"):
         kind = "bot"
-    anchor = last["url"].partition("#")[2]
-    if not re.fullmatch(r"(?:issuecomment-|discussion_r)[0-9]+", anchor):
-        raise ValueError("unexpected GitHub comment URL")
-    return {"kind": kind, "key": f"{anchor}@{last['updatedAt']}", "anchor": f"#{anchor}"}
+    return {"kind": kind, "key": f"{anchor}@{revision}", "anchor": f"#{anchor}"}
 
 
 def signals(pr: dict, viewer: str) -> list[dict]:
@@ -51,19 +55,22 @@ def signals(pr: dict, viewer: str) -> list[dict]:
         if (last.get("author") or {}).get("login", "").casefold() == viewer.casefold():
             author_comment = last.get("createdAt", "")
     for thread in pr["reviewThreads"]["nodes"]:
-        if thread["isResolved"] or thread["isOutdated"]:
+        comments = thread["comments"]["nodes"]
+        if thread["isResolved"] or thread["isOutdated"] or not comments:
             continue
-        note = _note(thread["comments"], viewer, "reply")
+        note = _note(comments[-1], viewer, "reply")
         if note:
             # A summary reply can cover several threads. Only a reviewer can confirm that.
-            if (
-                note["kind"] == "reply"
-                and author_comment > thread["comments"]["nodes"][-1]["updatedAt"]
-            ):
+            if note["kind"] == "reply" and author_comment > comments[-1]["updatedAt"]:
                 note["kind"] = "followup"
             result.append(note)
-    if message := _note(pr["comments"], viewer, "comment"):
+    if messages and (message := _note(messages[-1], viewer, "comment")):
         result.append(message)
+    for review in pr["latestReviews"]["nodes"]:
+        # Inline comments are already represented by their threads.
+        if review["state"] == "COMMENTED" and review["comments"]["totalCount"] == 0:
+            if note := _note(review, viewer, "review"):
+                result.append(note)
     if pr.get("reviewDecision") == "CHANGES_REQUESTED":
         result.append({"kind": "changes", "key": "changes", "anchor": ""})
     if pr.get("mergeable") == "CONFLICTING":
@@ -108,7 +115,7 @@ def collect(pulls: Iterable[dict], viewer: str) -> dict:
                 "signals": signals(pr, viewer),
             }
         )
-    return {"version": 1, "viewer": viewer, "items": items}
+    return {"version": 2, "viewer": viewer, "items": items}
 
 
 def _visible(snapshot, include_bots, show_all, excluded):

@@ -8,6 +8,15 @@ from .core import collect
 PAGE = "pageInfo {hasNextPage endCursor}"
 NOTE = "comments(last:1) {nodes {url createdAt updatedAt author {login __typename}}}"
 THREADS = PAGE + " nodes {isOutdated isResolved " + NOTE + "}"
+REVIEWS = (
+    PAGE
+    + """
+    nodes {
+        url state submittedAt lastEditedAt author {login __typename}
+        comments {totalCount}
+    }
+"""
+)
 CHECKS = (
     PAGE
     + """
@@ -30,6 +39,7 @@ query($after:String) {
         id number title headRefOid isDraft reviewDecision mergeable
         repository {nameWithOwner visibility isArchived}
         NOTE
+        latestReviews(first:10) {REVIEWS}
         reviewThreads(first:20) {THREADS}
         commits(last:1) {nodes {commit {
           id statusCheckRollup {contexts(first:40) {CHECKS}}
@@ -40,9 +50,15 @@ query($after:String) {
 }
 """.replace("PAGE", PAGE)
     .replace("NOTE", NOTE)
+    .replace("REVIEWS", REVIEWS)
     .replace("THREADS", THREADS)
     .replace("CHECKS", CHECKS)
 )
+MORE_REVIEWS = """
+query($id:ID!,$after:String!) {
+  node(id:$id) { ... on PullRequest { latestReviews(first:100,after:$after) {REVIEWS} } }
+}
+""".replace("REVIEWS", REVIEWS)
 MORE_THREADS = """
 query($id:ID!,$after:String!) {
   node(id:$id) { ... on PullRequest { reviewThreads(first:100,after:$after) {THREADS} } }
@@ -88,6 +104,10 @@ def _expand(first, read_page):
 
 
 def _complete(pr):
+    _expand(
+        pr["latestReviews"],
+        lambda cursor: request(MORE_REVIEWS, id=pr["id"], after=cursor)["node"]["latestReviews"],
+    )
     _expand(
         pr["reviewThreads"],
         lambda cursor: request(MORE_THREADS, id=pr["id"], after=cursor)["node"]["reviewThreads"],

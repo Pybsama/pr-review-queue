@@ -15,12 +15,12 @@ from .core import LABELS, compare
 from .github import fetch
 
 REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
-ANCHOR = re.compile(r"(?:/checks|#(?:discussion_r|issuecomment-)\d+)?")
+ANCHOR = re.compile(r"(?:/checks|#(?:discussion_r|issuecomment-|pullrequestreview-)[0-9]+)?")
 
 
 def validate(data):
-    if not isinstance(data, dict) or data.get("version") != 1:
-        raise ValueError("expected a version 1 snapshot")
+    if not isinstance(data, dict) or data.get("version") not in (1, 2):
+        raise ValueError("expected a version 1 or 2 snapshot")
     if not isinstance(data.get("viewer"), str) or not isinstance(data.get("items"), list):
         raise ValueError("invalid snapshot header")
     for item in data["items"]:
