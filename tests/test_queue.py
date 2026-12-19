@@ -14,7 +14,18 @@ def thread(who="maintainer", *, resolved=False, old=False, bot=False, number=12)
     return {"isResolved": resolved, "isOutdated": old, "comments": {"nodes": [note]}}
 
 
-def pull(threads=(), checks=()):
+def review(who="maintainer", *, number=23, state="COMMENTED", inline=0, bot=False):
+    return {
+        "author": {"login": who, "__typename": "Bot" if bot else "User"},
+        "url": f"https://github.com/example/reader/pull/7#pullrequestreview-{number}",
+        "state": state,
+        "comments": {"totalCount": inline},
+        "submittedAt": "2026-05-02T11:00:00Z",
+        "lastEditedAt": None,
+    }
+
+
+def pull(threads=(), checks=(), reviews=()):
     return {
         "number": 7,
         "title": "Preserve line endings",
@@ -27,6 +38,7 @@ def pull(threads=(), checks=()):
         "isDraft": False,
         "mergeable": "MERGEABLE",
         "reviewDecision": "REVIEW_REQUIRED",
+        "latestReviews": {"nodes": list(reviews), "pageInfo": {"hasNextPage": False}},
         "reviewThreads": {"nodes": list(threads), "pageInfo": {"hasNextPage": False}},
         "comments": {"nodes": []},
         "commits": {
@@ -58,6 +70,43 @@ def check(conclusion, number=21):
 
 
 class QueueTests(unittest.TestCase):
+    def test_standalone_review_survives_without_a_thread_or_decision(self):
+        note = review()
+        p = pull(reviews=[dict(note, body="private text")])
+        previous = collect([p], "dev")
+        self.assertEqual(previous["version"], 2)
+        self.assertNotIn("private text", json.dumps(previous))
+        (signal,) = compare(previous)[0]["signals"]
+        self.assertEqual(signal["kind"], "review")
+        self.assertEqual(signal["anchor"], "#pullrequestreview-23")
+        p["headRefOid"] = "c" * 40
+        self.assertEqual(compare(collect([p], "dev"), previous), [])
+        p["latestReviews"]["nodes"][0]["lastEditedAt"] = "2026-05-02T12:00:00Z"
+        (edited,) = compare(collect([p], "dev"), previous)[0]["signals"]
+        self.assertEqual(edited["anchor"], signal["anchor"])
+        self.assertNotEqual(edited["key"], signal["key"])
+
+    def test_review_summary_filters_and_inline_deduplication(self):
+        p = pull(
+            [thread()],
+            reviews=[
+                review(inline=1),
+                review("DEV"),
+                review("other", number=24),
+                review("helper", number=25, bot=True),
+                *(
+                    review(state=s)
+                    for s in ("PENDING", "DISMISSED", "APPROVED", "CHANGES_REQUESTED")
+                ),
+            ],
+        )
+        data = collect([p], "dev")
+        self.assertEqual(
+            [e["anchor"] for e in compare(data)[0]["signals"]],
+            ["#discussion_r12", "#pullrequestreview-24"],
+        )
+        self.assertEqual(compare(data, include_bots=True)[0]["signals"][-1]["kind"], "bot")
+
     def test_only_unanswered_current_threads(self):
         p = pull(
             [

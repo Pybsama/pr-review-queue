@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from test_queue import check, pull, thread
+from test_queue import check, pull, review, thread
 
 from pr_review_queue.github import fetch
 
@@ -15,6 +15,20 @@ def response(rows, after=None, viewer="dev"):
 
 
 class FetchTests(unittest.TestCase):
+    def test_latest_review_per_reviewer_can_span_pages(self):
+        p = pull()
+        p["id"] = "PR-7"
+        p["latestReviews"] = page([review(state="APPROVED")], "more-reviews")
+        replies = [response([p]), {"node": {"latestReviews": page([review("second")])}}]
+        with patch("pr_review_queue.github.request", side_effect=replies) as call:
+            result = fetch()
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(call.call_args.kwargs, {"id": "PR-7", "after": "more-reviews"})
+            for request in call.call_args_list:
+                self.assertIn("latestReviews", request.args[0])
+                self.assertNotIn("body", request.args[0])
+            self.assertEqual(result["items"][0]["signals"][0]["anchor"], "#pullrequestreview-23")
+
     def test_nested_pages_and_public_only(self):
         p = pull()
         p["id"] = "PR-7"
