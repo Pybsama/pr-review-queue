@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "viewer": "contributor",
+  "items": [
+    {
+      "repo": "example/reader",
+      "number": 7,
+      "title": "Keep line endings when reading stdin",
+      "draft": false,
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "signals": [
+        {"kind": "conflict", "key": "conflict", "anchor": ""}
+      ]
+    }
+  ]
+}

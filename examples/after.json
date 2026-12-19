@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "viewer": "contributor",
+  "items": [
+    {
+      "repo": "example/reader",
+      "number": 7,
+      "title": "Keep line endings when reading stdin",
+      "draft": false,
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "signals": [
+        {
+          "kind": "reply",
+          "key": "discussion_r12@2026-05-02T10:00:00Z",
+          "anchor": "#discussion_r12"
+        },
+        {
+          "kind": "conflict",
+          "key": "conflict",
+          "anchor": ""
+        }
+      ]
+    },
+    {
+      "repo": "example/builder",
+      "number": 24,
+      "title": "Run tests on macOS",
+      "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "draft": false,
+      "signals": [
+        {
+          "kind": "failure",
+          "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:run123:FAILURE",
+          "anchor": "/checks",
+          "name": "build"
+        }
+      ]
+    }
+  ]
+}
