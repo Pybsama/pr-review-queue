@@ -120,6 +120,12 @@ def _visible(snapshot, include_bots, show_all, excluded):
             yield {**item, "signals": events}
 
 
+def _event_id(event: dict) -> tuple[str, str]:
+    # A later summary by the author changes how the same review is displayed.
+    kind = event["kind"]
+    return ("reply" if kind == "followup" else kind, event["key"])
+
+
 def compare(
     current: dict,
     previous: dict | None = None,
@@ -134,16 +140,15 @@ def compare(
     if previous is not None:
         if current["viewer"].casefold() != previous["viewer"].casefold():
             raise ValueError("snapshot viewer does not match")
-        for row in _visible(previous, *options):
-            seen[row["repo"].casefold(), row["number"]] = {
-                (e["kind"], e["key"]) for e in row["signals"]
-            }
+        # Display filters apply to the current queue. Draft history still counts.
+        for row in previous["items"]:
+            seen[row["repo"].casefold(), row["number"]] = {_event_id(e) for e in row["signals"]}
 
     rows = []
     for item in _visible(current, *options):
         key = (item["repo"].casefold(), item["number"])
         if key in seen:
-            item["signals"] = [e for e in item["signals"] if (e["kind"], e["key"]) not in seen[key]]
+            item["signals"] = [e for e in item["signals"] if _event_id(e) not in seen[key]]
             if not item["signals"]:
                 continue
         rows.append(item)
