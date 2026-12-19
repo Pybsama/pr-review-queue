@@ -87,6 +87,34 @@ class QueueTests(unittest.TestCase):
         p["reviewThreads"]["nodes"][0]["comments"]["nodes"][0]["updatedAt"] = "2026-05-03T11:20:00Z"
         self.assertEqual(compare(collect([p], "dev"), latest)[0]["signals"][0]["kind"], "reply")
 
+    def test_ready_for_review_keeps_draft_history(self):
+        p = pull([thread()])
+        p["isDraft"] = True
+        before = collect([p], "dev")
+        p["isDraft"] = False
+        self.assertEqual(compare(collect([p], "dev"), before), [])
+
+        p["reviewThreads"]["nodes"].append(thread(number=13))
+        for show_all in (False, True):
+            rows = compare(collect([p], "dev"), before, show_all=show_all)
+            self.assertEqual([e["anchor"] for e in rows[0]["signals"]], ["#discussion_r13"])
+
+    def test_summary_label_change_does_not_repeat_the_review(self):
+        p = pull([thread()])
+        before = collect([p], "dev")
+        p["comments"]["nodes"].append(
+            {"author": {"login": "dev"}, "createdAt": "2026-05-04T00:00:00Z"}
+        )
+        after = collect([p], "dev")
+        self.assertEqual(compare(after, before), [])
+        self.assertEqual(compare(after)[0]["signals"][0]["kind"], "followup")
+        p["comments"]["nodes"].clear()
+        self.assertEqual(compare(collect([p], "dev"), after), [])
+
+        p["reviewThreads"]["nodes"][0]["comments"]["nodes"][0]["updatedAt"] = "2026-05-05T00:00:00Z"
+        edited = compare(collect([p], "dev"), after)
+        self.assertEqual([e["kind"] for e in edited[0]["signals"]], ["reply"])
+
     def test_public_only_and_no_bodies(self):
         private, internal, archived, current = pull(), pull(), pull(), pull()
         private["repository"]["visibility"] = "PRIVATE"

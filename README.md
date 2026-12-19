@@ -53,7 +53,11 @@ By default, drafts, bot comments and rows without signals are hidden. `--all` in
 
 ## Comparing runs
 
-`--since` compares signals by repository, PR number and event identity. A new comment or an edit to the last comment can reappear. A new head commit makes a failing check worth revisiting. An unchanged conflict stays quiet. A PR disappearing from search could have been merged, closed or become unavailable, so the tool leaves its outcome unspecified.
+`--since` compares signals by repository, PR number and event identity. Marking a draft ready or adding an author summary keeps the original comment history. A new comment or an edit to the last comment can reappear. A new head commit makes a failing check worth revisiting. An unchanged conflict stays quiet.
+
+When you refresh with `--since` and `--save`, the snapshot remembers a previous conflict on the same commit while GitHub recalculates mergeability. Only a confirmed conflict appears in the full report.
+
+A PR disappearing from search could have been merged, closed or become unavailable, so the tool leaves its outcome unspecified.
 
 The search covers open public PRs authored by the active GitHub.com account in unarchived repositories. Search indexing can lag. The command stops if the count is inconsistent, the account changes during pagination or the search exceeds 1,000 PRs. Retry later if results changed during a scan.
 

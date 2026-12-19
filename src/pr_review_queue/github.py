@@ -105,7 +105,7 @@ def _complete(pr):
         )
 
 
-def fetch():
+def fetch(*, previous=None):
     """Abort rather than save a truncated snapshot."""
     viewer = None
     seen = set()
@@ -131,4 +131,4 @@ def fetch():
         variables = {"after": after}
     if page.get("issueCount", len(pulls)) != len(pulls):
         raise ValueError("PR count changed during pagination. Retry the refresh.")
-    return collect(pulls.values(), viewer)
+    return collect(pulls.values(), viewer, previous=previous)

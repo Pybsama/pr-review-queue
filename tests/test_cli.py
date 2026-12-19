@@ -37,6 +37,64 @@ class CommandTests(unittest.TestCase):
                 self.run_cli("--since", self.path, "--save", self.path, "--fail-on-attention")[0], 0
             )
 
+    def refresh(self, mergeable, *, sha="a", threads=()):
+        pr = pull(threads)
+        pr.update(id="pr-7", mergeable=mergeable, headRefOid=sha * 40)
+        reply = {
+            "viewer": {"login": "dev"},
+            "search": {"nodes": [pr], "pageInfo": {"hasNextPage": False}},
+        }
+        args = ["--save", self.path, "--fail-on-attention", "--json"]
+        if self.path.exists():
+            args.extend(["--since", self.path])
+        with patch("pr_review_queue.github.request", return_value=reply):
+            code, out, err = self.run_cli(*args)
+        self.assertEqual(err, "")
+        kinds = [s["kind"] for row in json.loads(out) for s in row["signals"]]
+        self.assertEqual(code, int(bool(kinds)))
+        return kinds
+
+    def test_waiting_for_mergeability_does_not_repeat_an_unchanged_conflict(self):
+        self.assertEqual(self.refresh("CONFLICTING"), ["conflict"])
+        self.assertEqual(self.refresh("UNKNOWN"), [])
+        self.assertEqual(self.refresh("UNKNOWN", threads=[thread()]), ["reply"])
+        code, out, err = self.run_cli("--input", self.path, "--all", "--json")
+        self.assertEqual((code, err), (0, ""))
+        row = json.loads(out)[0]
+        self.assertEqual([s["kind"] for s in row["signals"]], ["reply"])
+        self.assertNotIn("pending_conflict", row)
+        self.assertEqual(self.refresh("CONFLICTING", threads=[thread()]), [])
+
+    def test_pending_state_cannot_hide_a_new_conflict(self):
+        self.assertEqual(self.refresh("UNKNOWN"), [])
+        self.assertEqual(self.refresh("CONFLICTING"), ["conflict"])
+        self.assertEqual(self.refresh("UNKNOWN"), [])
+        self.assertEqual(self.refresh("MERGEABLE"), [])
+        self.assertEqual(self.refresh("CONFLICTING"), ["conflict"])
+        self.assertEqual(self.refresh("UNKNOWN"), [])
+        self.assertEqual(self.refresh("CONFLICTING", sha="b"), ["conflict"])
+        self.assertEqual(self.refresh("UNKNOWN", sha="c"), [])
+        self.assertEqual(self.refresh("CONFLICTING", sha="c"), ["conflict"])
+
+    def test_pending_conflict_stays_with_one_pr(self):
+        known = pull()
+        known["mergeable"] = "CONFLICTING"
+        before = collect([known], "dev")
+        same = pull()
+        same.update(mergeable="UNKNOWN")
+        same["repository"]["nameWithOwner"] = "Example/Reader"
+        other_repo = pull()
+        other_repo["repository"]["nameWithOwner"] = "example/fork"
+        other_repo["mergeable"] = "UNKNOWN"
+        other_number = dict(same, number=8)
+        current = collect([other_repo, other_number, same], "Dev", previous=before)
+        self.assertEqual(
+            [row.get("pending_conflict", False) for row in current["items"]], [False, False, True]
+        )
+        self.assertNotIn(
+            "pending_conflict", collect([same], "stranger", previous=before)["items"][0]
+        )
+
     def test_failing_request_keeps_old_snapshot(self):
         self.path.write_text("sentinel", encoding="utf-8")
         with patch("pr_review_queue.cli.fetch", side_effect=ValueError("partial result")):
@@ -62,6 +120,7 @@ class CommandTests(unittest.TestCase):
             {"version": 99},
             "broken",
             {"version": 1, "viewer": "dev", "items": [{}]},
+            dict(self.data, items=[dict(self.data["items"][0], pending_conflict="yes")]),
         ]:
             self.path.write_text(json.dumps(value))
             code, out, err = self.run_cli("--input", self.path)
