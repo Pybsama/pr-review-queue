@@ -33,6 +33,7 @@ def validate(data):
             and isinstance(item["head"], str)
             and isinstance(item["draft"], bool)
             and isinstance(item["signals"], list)
+            and isinstance(item.get("pending_conflict", False), bool)
         ):
             raise ValueError("invalid pull request in snapshot")
         for signal in item["signals"]:
@@ -119,7 +120,7 @@ def main(argv=None):
         if not all(REPO.fullmatch(v) for v in args.exclude):
             raise ValueError("expected OWNER/REPO after --exclude")
         before = load(args.since) if args.since else None
-        current = load(args.input) if args.input else validate(fetch())
+        current = load(args.input) if args.input else validate(fetch(previous=before))
         rows = compare(
             current, before, include_bots=args.include_bots, show_all=args.all, exclude=args.exclude
         )

@@ -92,14 +92,34 @@ def signals(pr: dict, viewer: str) -> list[dict]:
     return sorted(result, key=lambda event: RANK[event["kind"]])
 
 
-def collect(pulls: Iterable[dict], viewer: str) -> dict:
+def _revision(item):
+    return item["repo"].casefold(), item["number"], item["head"]
+
+
+def collect(pulls: Iterable[dict], viewer: str, *, previous: dict | None = None) -> dict:
+    conflicts = set()
+    if previous is not None and previous["viewer"].casefold() == viewer.casefold():
+        conflicts = {
+            _revision(row)
+            for row in previous["items"]
+            if row.get("pending_conflict") or any(s["kind"] == "conflict" for s in row["signals"])
+        }
+
     items = []
     for pr in pulls:
         repo = pr["repository"]
         if repo["isArchived"] or repo["visibility"] != "PUBLIC":
             continue
+        # Remember a past conflict while GitHub recalculates mergeability.
+        # It belongs in the snapshot history, never in the current signals.
+        history = {}
+        if pr.get("mergeable") == "UNKNOWN":
+            revision = repo["nameWithOwner"].casefold(), pr["number"], pr["headRefOid"]
+            if revision in conflicts:
+                history["pending_conflict"] = True
         items.append(
             {
+                **history,
                 "repo": repo["nameWithOwner"],
                 "number": pr["number"],
                 "title": pr["title"],
@@ -117,7 +137,9 @@ def _visible(snapshot, include_bots, show_all, excluded):
             continue
         events = [e for e in item["signals"] if include_bots or e["kind"] != "bot"]
         if events or show_all:
-            yield {**item, "signals": events}
+            row = {**item, "signals": events}
+            row.pop("pending_conflict", None)
+            yield row
 
 
 def _event_id(event: dict) -> tuple[str, str]:
@@ -137,18 +159,24 @@ def compare(
     """Report signals absent from the previous snapshot. Disappearance is ambiguous."""
     options = (include_bots, show_all, {r.casefold() for r in exclude})
     seen = {}
+    pending = set()
     if previous is not None:
         if current["viewer"].casefold() != previous["viewer"].casefold():
             raise ValueError("snapshot viewer does not match")
         # Display filters apply to the current queue. Draft history still counts.
         for row in previous["items"]:
             seen[row["repo"].casefold(), row["number"]] = {_event_id(e) for e in row["signals"]}
+            if row.get("pending_conflict"):
+                pending.add(_revision(row))
 
     rows = []
     for item in _visible(current, *options):
         key = (item["repo"].casefold(), item["number"])
         if key in seen:
-            item["signals"] = [e for e in item["signals"] if _event_id(e) not in seen[key]]
+            known = seen[key]
+            if _revision(item) in pending:
+                known = known | {("conflict", "conflict")}
+            item["signals"] = [e for e in item["signals"] if _event_id(e) not in known]
             if not item["signals"]:
                 continue
         rows.append(item)
